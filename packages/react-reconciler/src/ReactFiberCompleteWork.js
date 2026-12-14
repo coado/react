@@ -217,20 +217,10 @@ function doesRequireClone(current: null | Fiber, completedWork: Fiber) {
     return true;
   }
 
-  // TODO: If we move the `doesRequireClone` call after `bubbleProperties`
-  // then we only have to check the `completedWork.subtreeFlags`.
-  let child = completedWork.child;
-  while (child !== null) {
-    const checkedFlags = Cloned | Visibility | Placement | ChildDeletion;
-    if (
-      (child.flags & checkedFlags) !== NoFlags ||
-      (child.subtreeFlags & checkedFlags) !== NoFlags
-    ) {
-      return true;
-    }
-    child = child.sibling;
-  }
-  return false;
+  // bubbleProperties already collected the flags of every child and its
+  // descendants. A deletion on the parent itself is checked separately above.
+  const childFlags = Cloned | Visibility | Placement | ChildDeletion;
+  return (completedWork.subtreeFlags & childFlags) !== NoFlags;
 }
 
 function appendAllChildren(
@@ -1169,8 +1159,8 @@ function completeWork(
           }
         }
       }
-      updateHostContainer(current, workInProgress);
       bubbleProperties(workInProgress);
+      updateHostContainer(current, workInProgress);
       if (enableTransitionTracing) {
         if ((workInProgress.subtreeFlags & Visibility) !== NoFlags) {
           // If any of our suspense children toggle visibility, this means that
@@ -1249,6 +1239,7 @@ function completeWork(
             }
           } else {
             const oldProps = current.memoizedProps;
+            bubbleProperties(workInProgress);
             // This is an Instance
             // We may have props to update on the Hoistable instance.
             if (supportsMutation) {
@@ -1267,7 +1258,6 @@ function completeWork(
               );
             }
             // This must come at the very end of the complete phase.
-            bubbleProperties(workInProgress);
             preloadInstanceAndSuspendIfNeeded(
               workInProgress,
               type,
@@ -1287,6 +1277,7 @@ function completeWork(
         const rootContainerInstance = getRootHostContainer();
         const type = workInProgress.type;
         if (current !== null && workInProgress.stateNode != null) {
+          bubbleProperties(workInProgress);
           if (supportsMutation) {
             const oldProps = current.memoizedProps;
             if (oldProps !== newProps) {
@@ -1340,8 +1331,8 @@ function completeWork(
             workInProgress.stateNode = instance;
             markUpdate(workInProgress);
           }
+          bubbleProperties(workInProgress);
         }
-        bubbleProperties(workInProgress);
         if (enableViewTransition) {
           // Host Components act as their own View Transitions which doesn't run enter/exit animations.
           // We clear any ViewTransitionStatic flag bubbled from inner View Transitions.
@@ -1355,6 +1346,7 @@ function completeWork(
       popHostContext(workInProgress);
       const type = workInProgress.type;
       if (current !== null && workInProgress.stateNode != null) {
+        bubbleProperties(workInProgress);
         updateHostComponent(
           current,
           workInProgress,
@@ -1430,8 +1422,8 @@ function completeWork(
             markUpdate(workInProgress);
           }
         }
+        bubbleProperties(workInProgress);
       }
-      bubbleProperties(workInProgress);
       if (enableViewTransition) {
         // Host Components act as their own View Transitions which doesn't run enter/exit animations.
         // We clear any ViewTransitionStatic flag bubbled from inner View Transitions.
@@ -1660,12 +1652,12 @@ function completeWork(
     }
     case HostPortal:
       popHostContainer(workInProgress);
+      bubbleProperties(workInProgress);
       updateHostContainer(current, workInProgress);
       if (current === null) {
         preparePortalMount(workInProgress.stateNode.containerInfo);
       }
       workInProgress.flags |= PortalStatic;
-      bubbleProperties(workInProgress);
       return null;
     case ContextProvider:
       // Pop provider fiber

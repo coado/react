@@ -59,6 +59,58 @@ describe('ReactPersistent', () => {
     return ReactNoopPersistent.dangerouslyGetChildren();
   }
 
+  it('only replaces the child set when a nested update affects the host tree', async () => {
+    const a = <span key="a" prop="a" />;
+    const b = <span key="b" prop="b" />;
+    let setItems;
+    function Items() {
+      const [items, update] = React.useState([a, b]);
+      setItems = update;
+      return items;
+    }
+
+    await act(() =>
+      render(
+        <div>
+          <span prop="first" />
+          <Items />
+        </div>,
+      ),
+    );
+    const initial = dangerouslyGetChildren();
+    const [first, firstA, firstB] = initial[0].children;
+
+    // New array, but no host changes. Both the parent and root can bail out.
+    await act(() => setItems([a, b]));
+    expect(dangerouslyGetChildren()).toBe(initial);
+
+    // Only Placement changes. Neither child receives new props.
+    await act(() => setItems([b, a]));
+    const moved = dangerouslyGetChildren();
+    expect(moved).not.toBe(initial);
+    expect(moved[0].children[0]).toBe(first);
+    expect(moved[0].children[1]).toBe(firstB);
+    expect(moved[0].children[2]).toBe(firstA);
+
+    // Deleting the last child leaves no new child to carry a placement.
+    await act(() => setItems([b]));
+    expect(dangerouslyGetChildren()).toEqual([div(span('first'), span('b'))]);
+    expect(moved[0].children).toHaveLength(3);
+  });
+
+  it('publishes a deletion on a portal even when all remaining children bail out', async () => {
+    const container = {rootID: 'persistent-portal-deletion', children: []};
+    const a = <span key="a" prop="a" />;
+    const b = <span key="b" prop="b" />;
+
+    await act(() => render(createPortal([a, b], container, null)));
+    const original = container.children;
+    await act(() => render(createPortal([a], container, null)));
+    expect(container.children).toHaveLength(1);
+    expect(container.children[0]).toBe(original[0]);
+    expect(original).toHaveLength(2);
+  });
+
   it('can update child nodes of a host instance', async () => {
     function Bar(props) {
       return <span>{props.text}</span>;
