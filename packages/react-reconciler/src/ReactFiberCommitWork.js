@@ -243,6 +243,7 @@ import {
   commitShowHideHostInstance,
   commitShowHideHostTextInstance,
   commitHostPlacement,
+  resetHostSibling,
   commitHostRootContainerChildren,
   commitHostPortalContainerChildren,
   commitHostHydratedContainer,
@@ -1968,10 +1969,16 @@ export function commitMutationEffects(
 
   resetComponentEffectTimers();
 
-  commitMutationEffectsOnFiber(finishedWork, root, committedLanes);
-
-  inProgressLanes = null;
-  inProgressRoot = null;
+  try {
+    commitMutationEffectsOnFiber(finishedWork, root, committedLanes);
+  } finally {
+    if (supportsMutation) {
+      // Never retain an insertion point across commits, even on an error.
+      resetHostSibling();
+    }
+    inProgressLanes = null;
+    inProgressRoot = null;
+  }
 }
 
 function recursivelyTraverseMutationEffects(

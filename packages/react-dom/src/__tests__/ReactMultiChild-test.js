@@ -25,6 +25,80 @@ describe('ReactMultiChild', () => {
   });
 
   describe('reconciliation', () => {
+    it('places consecutive siblings before a stable node and at the end', async () => {
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      const portal = document.createElement('div');
+      const {createPortal} = require('react-dom');
+
+      function Item({id}) {
+        if (id === 'empty') {
+          return null;
+        }
+        if (id === 'portal') {
+          return createPortal(<span>P</span>, portal);
+        }
+        return <span>{id}</span>;
+      }
+
+      async function render(ids) {
+        await act(() => {
+          root.render(ids.map(id => <Item key={id} id={id} />));
+        });
+      }
+
+      await render(['A', 'B', 'C', 'D']);
+      const [a, b, c, d] = container.childNodes;
+      // A and B move before D. The empty item and portal have no host
+      // children in this container. E and F both append.
+      await render(['C', 'A', 'B', 'empty', 'portal', 'D', 'E', 'F']);
+      expect(container.textContent).toBe('CABDEF');
+      expect(Array.from(container.childNodes).slice(0, 4)).toEqual([
+        c,
+        a,
+        b,
+        d,
+      ]);
+      expect(portal.textContent).toBe('P');
+
+      await render(['F', 'C', 'A', 'B', 'D', 'E']);
+      expect(container.textContent).toBe('FCABDE');
+      expect(container.childNodes[2]).toBe(a);
+      expect(container.childNodes[3]).toBe(b);
+      expect(portal.textContent).toBe('');
+    });
+
+    it('keeps nested insertions separate from pending sibling moves', async () => {
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+
+      function list(ids, expand) {
+        return (
+          <ul>
+            {ids.map(id => (
+              <li key={id}>
+                {expand && id === 'B'
+                  ? [<i key="1">1</i>, <i key="2">2</i>]
+                  : null}
+                <b>{id}</b>
+              </li>
+            ))}
+          </ul>
+        );
+      }
+
+      await act(() => root.render(list(['A', 'B', 'C', 'D', 'E'], false)));
+      const ul = container.firstChild;
+      const b = ul.childNodes[1];
+      const label = b.firstChild;
+      // A, B and C all move before E. B's children are inserted before
+      // its own label, between the placements of A and B.
+      await act(() => root.render(list(['D', 'A', 'B', 'C', 'E'], true)));
+      expect(ul.textContent).toBe('DA12BCE');
+      expect(ul.childNodes[2]).toBe(b);
+      expect(b.lastChild).toBe(label);
+    });
+
     it('should update children when possible', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);

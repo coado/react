@@ -265,11 +265,33 @@ function isHostParent(fiber: Fiber): boolean {
   );
 }
 
+// Consecutive siblings with Placement share the same insertion point.
+// Remember it for the next sibling only. A placement in a nested subtree
+// can evict this entry, in which case we fall back to the normal search.
+let nextPlacement: Fiber | null = null;
+let nextHostSibling: ?Instance = null;
+
+export function resetHostSibling() {
+  nextPlacement = null;
+  nextHostSibling = null;
+}
+
 function getHostSibling(fiber: Fiber): ?Instance {
-  // We're going to search forward into the tree until we find a sibling host
-  // node. Unfortunately, if multiple insertions are done in a row we have to
-  // search past them. This leads to exponential search for the next sibling.
-  // TODO: Find a more efficient way to do this.
+  // null is a valid result: every remaining sibling will be appended.
+  const before =
+    fiber === nextPlacement ? nextHostSibling : findHostSibling(fiber);
+  const sibling = fiber.sibling;
+  if (sibling !== null && (sibling.flags & Placement) !== 0) {
+    nextPlacement = sibling;
+    nextHostSibling = before;
+  } else if (nextPlacement !== null) {
+    resetHostSibling();
+  }
+  return before;
+}
+
+function findHostSibling(fiber: Fiber): ?Instance {
+  // Search forward until we find a stable sibling host node.
   let node: Fiber = fiber;
   siblings: while (true) {
     // If we didn't find anything, let's try the next sibling.
